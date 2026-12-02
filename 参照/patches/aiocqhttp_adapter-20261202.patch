@@ -1,0 +1,20 @@
+# 2026-12-02 对 AstrBot 4.29.3 的 aiocqhttp 适配器打的小补丁
+# 问题：群消息里出现 qq 为空的 @ 段时，get_group_member_info 抛异常，
+#       每条都打一行「获取 @ 用户信息失败」，实测一天 34 次。
+# 修改：解析 at 段前判空跳过。
+# 位置：<venv>/Lib/site-packages/astrbot/core/platform/sources/aiocqhttp/
+# 应用：在 site-packages 根目录执行  git apply --unsafe-paths -p1 <本文件>  （或手工加 3 行）
+# 注意：升级 AstrBot 后补丁会被覆盖，需重新应用。
+
+--- a/astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py
++++ b/astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py
+@@ -348,6 +348,9 @@
+ 
+                 for m in m_group:
+                     try:
++                        # 跳过空 @ 段（群友 @ 了查不到的人时 qq 为空，会打一堆噪音错误）
++                        if not str(m["data"].get("qq") or "").strip():
++                            continue
+                         if m["data"]["qq"] == "all":
+                             abm.message.append(At(qq="all", name="全体成员"))
+                             continue
