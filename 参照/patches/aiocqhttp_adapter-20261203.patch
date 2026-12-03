@@ -1,0 +1,26 @@
+# 2026-12-03 对 AstrBot 4.29.3 aiocqhttp 适配器的第二处补丁（接 20261202 那个）
+# 问题：@ 用户信息拉取失败（如 SnowLuma 报 robot classification unavailable）时，
+#       适配器按 ERROR 级别打日志并丢弃该段，日志里反复出现「获取 @ 用户信息失败」。
+# 修改：失败时退化为纯 QQ 号的 @，日志降到 debug，消息照常处理。
+# 应用：在 site-packages 根目录 git apply -p1 <本文件>；升级 AstrBot 后需重打。
+
+--- a/astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py
++++ b/astrbot/core/platform/sources/aiocqhttp/aiocqhttp_platform_adapter.py
+@@ -393,9 +393,15 @@
+                         else:
+                             abm.message.append(At(qq=str(m["data"]["qq"]), name=""))
+                     except ActionFailed as e:
+-                        logger.error(f"获取 @ 用户信息失败: {e}，此消息段将被忽略。")
++                        # 拉不到 @ 的用户信息（常见：机器人分类不可用 / 不在群）时不再报错，
++                        # 退化成只有 QQ 号的 @，消息照常处理。
++                        logger.debug(f"拉不到 @ 的用户信息，退化为纯 QQ 号: {e}")
++                        abm.message.append(At(qq=str(m["data"].get("qq") or ""), name=""))
++                        at_parts.append(f" @{m['data'].get('qq')} ")
+                     except BaseException as e:
+-                        logger.error(f"获取 @ 用户信息失败: {e}，此消息段将被忽略。")
++                        logger.debug(f"拉不到 @ 的用户信息，退化为纯 QQ 号: {e}")
++                        abm.message.append(At(qq=str(m["data"].get("qq") or ""), name=""))
++                        at_parts.append(f" @{m['data'].get('qq')} ")
+ 
+                 message_str += "".join(at_parts)
+             elif t == "mface":
