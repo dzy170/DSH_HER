@@ -1,0 +1,64 @@
+# 2026-12-19 给自阅采集加「看过就跳过」过滤
+# 问题：--source rank 连用多天后，同一批作品被反复抽到（12-11 抽到 12-06 看过的；
+#       12-16 与 12-12 同一作者；12-19 首抽又是 12-06/12-11 的旧片）。
+# 修改：新增 seen_bvs()（读 记忆本\她的自阅\ 里出现过的 BV），
+#       pick_bvid 支持 exclude，候选全看过时报「换源或等新片」不再硬塞。
+# 基线：bili_selfread.py.bak-20261219-140149
+
+--- a/tools/bili_selfread.py
++++ b/tools/bili_selfread.py
+@@ -37,7 +37,22 @@
+     return p.returncode, (p.stdout or "") + (p.stderr or "")
+ 
+ 
+-def pick_bvid(source="all", min_play=10000, n=5):
++def seen_bvs():
++    """已经采过的 BV（素材档 + 正文）—— 不再重复挑。
++
++    2026-12-19 加：rank 源连用多天后候选交集收窄，
++    同一个 UP / 同一条片子被反复抽到（12-11 那条 12-06 已作轻看、
++    12-16 与 12-12 同一作者）。所以把"看过的"整个排除掉。
++    """
++    seen = set()
++    if os.path.isdir(OUT_DIR):
++        for name in os.listdir(OUT_DIR):
++            for m in re.findall(r"BV[0-9A-Za-z]{10}", name):
++                seen.add(m)
++    return seen
++
++
++def pick_bvid(source="all", min_play=10000, n=5, exclude=None):
+     """从 feed 的候选里挑播放量最高的那条。
+ 
+     feed 是按偏好权重排的，不是按热度；所以这里自己按"播放"再排一次。
+@@ -47,6 +62,7 @@
+     code, out = run([NODE, CLI, "feed", "--source", source, "--n", str(n)], timeout=900)
+     # 形如：  1. BV1xx...  941s  弹幕 4  播放 225  <标题>  @UP [偏好×1]
+     cands = []
++    skip = set(exclude or [])
+     for line in out.splitlines():
+         m = re.search(r"(BV[0-9A-Za-z]{10}).*?播放\s*([0-9]+)", line)
+         if m:
+@@ -56,6 +72,13 @@
+         return (m[0] if m else None), out
+     cands.sort(reverse=True)
+     print("  候选播放量：" + " / ".join(f"{p}({bv})" for p, bv in cands[:n]))
++    fresh = [c for c in cands if c[1] not in skip]
++    if not fresh:
++        print(f"  ⚠️ 候选里 {len(cands)} 条全部看过 —— 换源或等新片")
++        return None, out
++    if len(fresh) < len(cands):
++        print(f"  已排除看过的 {len(cands) - len(fresh)} 条（剩 {len(fresh)} 条新片）")
++    cands = fresh
+     above = [c for c in cands if c[0] >= min_play]
+     if above:
+         return above[0][1], out
+@@ -254,7 +277,7 @@
+     bv = args.bvid.strip()
+     feed_out = ""
+     if not bv:
+-        bv, feed_out = pick_bvid(source=source, min_play=min_play)
++        bv, feed_out = pick_bvid(source=source, min_play=min_play, exclude=seen_bvs())
+         if not bv:
+             print("feed 没挑出片来：\n" + feed_out[-800:])
+             return 2
